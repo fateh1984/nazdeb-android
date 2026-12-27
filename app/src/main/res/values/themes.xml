@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.WebToApp" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">#1a2650</item>
+        <item name="colorPrimaryDark">#1a2650</item>
+        <item name="colorAccent">#5b8cff</item>
+        <item name="android:statusBarColor">#1a2650</item>
+        <item name="android:navigationBarColor">#1a2650</item>
+        <item name="windowSplashScreenBackground">#0d1430</item>
+        <item name="android:windowSplashScreenBackground">#0d1430</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="postSplashScreenTheme">@style/Theme.WebToApp.Main</item>
+    </style>
+    <style name="Theme.WebToApp.Main" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">#1a2650</item>
+        <item name="colorPrimaryDark">#1a2650</item>
+        <item name="colorAccent">#5b8cff</item>
+        <item name="android:statusBarColor">#1a2650</item>
+        <item name="android:navigationBarColor">#1a2650</item>
+    </style>
+</resources>

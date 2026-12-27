@@ -1,0 +1,16 @@
+{
+  "name": "Nazdeb",
+  "short_name": "Nazdeb",
+  "description": "Android app wrapper for https://nazdeb.com/",
+  "start_url": "https://nazdeb.com/",
+  "display": "standalone",
+  "background_color": "#0d1430",
+  "theme_color": "#1a2650",
+  "icons": [
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

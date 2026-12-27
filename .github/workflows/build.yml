@@ -1,0 +1,110 @@
+name: Build APK + AAB
+on:
+  workflow_dispatch:
+concurrency:
+  group: apk-aab-build
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install Android SDK 34
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+      - name: Ensure Gradle wrapper (8.7)
+        run: |
+          if [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
+            echo "Wrapper missing in this project - bootstrapping Gradle 8.7 in a clean folder..."
+            curl -fsSL -o "$RUNNER_TEMP/gradle.zip" https://services.gradle.org/distributions/gradle-8.7-bin.zip
+            unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+            mkdir -p "$RUNNER_TEMP/wrapgen" gradle/wrapper
+            (cd "$RUNNER_TEMP/wrapgen" && "$RUNNER_TEMP/gradle-8.7/bin/gradle" wrapper --gradle-version 8.7 --distribution-type bin --quiet)
+            cp "$RUNNER_TEMP/wrapgen/gradlew" "$RUNNER_TEMP/wrapgen/gradlew.bat" .
+            cp "$RUNNER_TEMP/wrapgen/gradle/wrapper/gradle-wrapper.jar" "$RUNNER_TEMP/wrapgen/gradle/wrapper/gradle-wrapper.properties" gradle/wrapper/
+          fi
+          chmod +x gradlew
+      - name: Prepare signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/signing" signing-backup
+          cat > signing-info.txt <<'SIGNEOF'
+          WebToApp Studio - signing key info
+          ====================================
+          Keystore file   : upload-keystore.jks (inside the signing-keystore-BACKUP artifact)
+          Key alias       : upload          (unless you set the KEY_ALIAS secret)
+          Store password  : webtoapp        (unless you set the KEYSTORE_PASSWORD secret)
+          Key password    : webtoapp        (unless you set the KEY_PASSWORD secret)
+
+          KEEP THE .jks FILE SAFE FOREVER. Google Play requires every update of
+          your app to be signed with the SAME key. Lose it and you can never
+          update the app again (you would need a brand-new listing + package).
+
+          Make future builds reuse this exact key automatically:
+          1. Base64-encode upload-keystore.jks (offline/local tool preferred).
+          2. GitHub repo > Settings > Secrets and variables > Actions >
+             New repository secret. Add ALL FOUR secrets:
+               KEYSTORE_BASE64    = the base64 text (one long line)
+               KEYSTORE_PASSWORD  = webtoapp
+               KEY_ALIAS          = upload
+               KEY_PASSWORD       = webtoapp
+          3. Run this workflow again. It will sign with your saved key and
+             will NOT upload a backup artifact.
+          SIGNEOF
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf %s "$KEYSTORE_BASE64" | tr -d ' \n\r\t' | base64 -d > "$RUNNER_TEMP/signing/upload-keystore.jks"
+            echo "SIGNING_MODE=secrets" >> "$GITHUB_ENV"
+            echo "Using YOUR saved signing key from GitHub Secrets."
+          else
+            keytool -genkeypair -v -keystore "$RUNNER_TEMP/signing/upload-keystore.jks" -alias upload -keyalg RSA -keysize 2048 -validity 10000 -storepass webtoapp -keypass webtoapp -dname "CN=WebToApp Upload, OU=Dev, O=WebToApp, L=City, ST=State, C=US" > /dev/null
+            cp "$RUNNER_TEMP/signing/upload-keystore.jks" signing-backup/upload-keystore.jks
+            echo "SIGNING_MODE=generated" >> "$GITHUB_ENV"
+            echo "Generated a NEW signing key for you. Download the signing-keystore-BACKUP artifact after the build and keep it safe forever."
+          fi
+          {
+            echo "SIGNING_KEYSTORE=$RUNNER_TEMP/signing/upload-keystore.jks"
+            echo "SIGNING_ALIAS=${KEY_ALIAS:-upload}"
+            echo "SIGNING_STORE_PASSWORD=${KEYSTORE_PASSWORD:-webtoapp}"
+            echo "SIGNING_KEY_PASSWORD=${KEY_PASSWORD:-webtoapp}"
+          } >> "$GITHUB_ENV"
+      - name: Build debug APK + signed release APK + signed AAB
+        run: ./gradlew :app:assembleDebug :app:assembleRelease :app:bundleRelease --stacktrace
+      - name: List build outputs
+        run: ls -lhR app/build/outputs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-release-aab
+          path: app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+      - name: Upload signing-key backup (key file exists only when a new key was generated)
+        if: env.SIGNING_MODE != 'secrets'
+        uses: actions/upload-artifact@v4
+        with:
+          name: signing-keystore-BACKUP-keep-safe
+          path: |
+            signing-backup/upload-keystore.jks
+            signing-info.txt
+          retention-days: 90
